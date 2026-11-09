@@ -129,6 +129,12 @@ Observed on 2026-10-30:
 - The minimum charge is 1 minute, billed in 1-minute steps. Credit is reserved for the
   time ahead and returned if unused.
 - A `--parallel` Mac runs without the account's drive.
+- Idle timeout, observed on 2026-11-09 with `--idle-timeout 5m`: an ssh command running
+  for 400 s kept the Mac up, although `last_command_at` stayed at the last API job.
+  With nothing running, the Mac went to `stopped` about 5 minutes after that ssh
+  command ended, with `end_reason` and `failure_code` null. `activity.idle_deadline_at`
+  stayed null and `activity.state` `unknown` throughout. `DELETE` on the stopped
+  session succeeded.
 - `sync` uses only base macOS tools: `/bin/sh`, `find`, `xargs`, BSD `stat -f`, `dd`,
   `mktemp` and bsdtar.
 - Names that `tar -x` wrote came back from `find` in decomposed Unicode (NFD), for
