@@ -79,7 +79,7 @@ qem cancel JOB_ID
 qem ssh                           # interactive shell
 qem ssh -- uname -a               # one command, no time limit
 qem ssh --forward 8080:3000       # http://127.0.0.1:8080 reaches port 3000 on the Mac
-qem ssh-config [NAME] [--yes]     # NAME defaults to nomac
+qem ssh-config [NAME] [--yes | --print]   # NAME defaults to nomac
 ```
 
 - The words after `--` are joined with spaces for the Mac's shell, as with plain ssh.
@@ -97,6 +97,9 @@ qem ssh-config [NAME] [--yes]     # NAME defaults to nomac
   support reach the Mac. Give each Mac its own NAME to keep several. Run it again after
   `start` or `attach` points the folder at a new Mac, and after updating from a qem that
   wrote `qem tunnel` into the file.
+- `ssh-config --print` writes the Host block to stdout instead, for an ssh config of
+  your own (used with `ssh -F`). It writes no file and asks nothing. Like the file, the
+  block belongs to one Mac: print it again after `start` or `attach`.
 
 ### Desktop
 

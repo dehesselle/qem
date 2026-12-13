@@ -401,10 +401,12 @@ def cmd_ssh_config(args: argparse.Namespace) -> int:
         raise NomacError(f"not a usable ssh host name: {name!r}")
     mac = ssh_session(ProjectStore(), runs_ssh=False)
     mac.prepare_ssh()
+    block = ssh_mod.ssh_config_block(name, mac.id, mac.identity)
+    if args.print:
+        sys.stdout.write(block)
+        return 0
     directory = config.home() / "ssh_config.d"
-    config.write_private(
-        directory / f"{name}.conf", ssh_mod.ssh_config_block(name, mac.id, mac.identity)
-    )
+    config.write_private(directory / f"{name}.conf", block)
     # macOS's default folder has a space in it ("Application Support").
     include = f"Include {ssh_mod._value((directory / '*.conf').as_posix())}"
     if ensure_include(include, args.yes):

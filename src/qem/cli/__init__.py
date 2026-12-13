@@ -146,10 +146,16 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="NAME",
         help="ssh host name (default: nomac)",
     )
-    p.add_argument(
+    where = p.add_mutually_exclusive_group()
+    where.add_argument(
         "--yes",
         action="store_true",
         help="add the Include line to ~/.ssh/config without asking",
+    )
+    where.add_argument(
+        "--print",
+        action="store_true",
+        help="print the Host block instead of writing it; touch no file",
     )
 
     p = cmd("desktop", "show the Mac's desktop in a window, through ssh")

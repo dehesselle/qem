@@ -8,7 +8,7 @@ import sys
 import httpx
 import pytest
 
-from qem import Nomac, NomacError, TransferError
+from qem import Nomac, NomacError, TransferError, ssh
 from qem.cli import EXIT_STILL_RUNNING, main
 from qem.cli.commands import copy_to_clipboard, parse_duration, parse_forward
 from qem.cli.project_store import ProjectStore, find_identity, sessions_root
@@ -209,6 +209,40 @@ def test_ssh_config_takes_the_host_name(cli, api, monkeypatch, isolated_home, tm
         and line.endswith(" -m qem proxy ses_1")
         for line in lines
     )
+
+
+def test_ssh_config_print_writes_nothing(
+    cli, api, monkeypatch, isolated_home, tmp_path, capsys
+):
+    ProjectStore().save({"id": "ses_1", "identity": str(tmp_path / "id_test")})
+    monkeypatch.setattr("qem.ssh.ssh_env", dict)
+
+    def no_include(include, assume_yes):
+        raise AssertionError("--print must not touch ~/.ssh/config")
+
+    monkeypatch.setattr("qem.cli.commands.ensure_include", no_include)
+    monkeypatch.setattr("builtins.input", no_include)
+    api.on(
+        "POST",
+        "/mac/sessions/ses_1/access",
+        {
+            "session_id": "ses_1",
+            "generation": 1,
+            "ssh": {"username": "agent", "host_key": "ssh-ed25519 HOSTKEY"},
+            "gateway": "https://gw.nomac.app",
+            "token": "t" * 40,
+            "expires_at": "2026-10-30T13:00:00Z",
+        },
+    )
+    assert cli("ssh-config", "nomac-macos", "--print") == 0
+    out = capsys.readouterr().out
+    assert out == ssh.ssh_config_block("nomac-macos", "ses_1", tmp_path / "id_test")
+    assert not (isolated_home / "ssh_config.d").exists()
+
+
+def test_ssh_config_print_and_yes_exclude_each_other(cli):
+    attach()
+    assert cli("ssh-config", "--print", "--yes") == 2
 
 
 def test_ssh_config_quotes_an_include_with_a_space(cli, api, monkeypatch, tmp_path):
