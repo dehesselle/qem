@@ -22,10 +22,10 @@ first and confirmed live later is listed under the package.
     Apple's Screen Sharing, `pull --overwrite`.
   - Sync: `~/drive/src/<folder>` and the skip rules, including `.nomacignore` and
     secret files kept local.
-- **The published `@nomac/cli` package** (0.20.0, and 0.21.0 for the desktop). It was
-  read for what the public docs leave out. The package is UNLICENSED, so only facts
-  about the protocol are taken from it, never code, structure, names or wording. qem's
-  code is written from the facts in this document. Read in the package:
+- **The published `@nomac/cli` package** (0.20.0; 0.21.0 and 0.38.2 for the desktop).
+  It was read for what the public docs leave out. The package is UNLICENSED, so only
+  facts about the protocol are taken from it, never code, structure, names or wording.
+  qem's code is written from the facts in this document. Read in the package:
   - the SSH tunnel: the WebSocket path, the Bearer token from `/access`, raw SSH bytes
     with no handshake, no compression, frames of at most 1 MiB, close code 1000, no
     resume
@@ -42,7 +42,9 @@ first and confirmed live later is listed under the package.
   - job fields: the states running, exited and unknown, `reason` (timeout, cancelled),
     `signal`; for output, `eof` and `total_bytes`
   - the desktop: an ssh forward to port 5900, signed in with the `/password` login, and
-    `vnc://user:password@…` for Apple's Screen Sharing
+    `vnc://user:password@…` for Apple's Screen Sharing; the browser page reaching the
+    Mac's display through the gateway; the page disconnecting after 15 minutes without
+    input
 - **Our own tests** of the live service and the Mac:
   - `stdout_more` and `output_truncated` in the job object, first seen on 2026-10-30
   - deadlines as epoch milliseconds
@@ -94,13 +96,15 @@ NoMac publishes no OpenAPI spec: `/openapi.json` and `/api/v1/openapi.json` both
 
 ## Desktop
 
-`@nomac/cli@0.21.0` has two ways to show the desktop:
+`@nomac/cli@0.21.0` has two ways to show the desktop, and 0.38.2 still has the same two:
 
-- `nomac desktop` opens `https://nomac.app/mac/desktop/<id>`. That page signs in with the
-  nomac.app web login, not the API key, so qem cannot use it.
-- `nomac desktop --app` works on macOS only. It forwards a local port over ssh to
-  `127.0.0.1:5900` on the Mac and opens `vnc://user:password@…` in Apple's Screen Sharing,
-  with the login from `/password`.
+- `nomac desktop` opens `https://nomac.app/mac/desktop/<id>`. That page is a viewer in
+  the browser, on any platform. It reaches the Mac's display through the gateway, not
+  through the SSH tunnel, and disconnects after 15 minutes without input. It signs in
+  with the nomac.app web login, not the API key, so qem cannot use it.
+- `nomac desktop --app` works on macOS only; elsewhere it fails. It forwards a local
+  port over ssh to `127.0.0.1:5900` on the Mac and opens `vnc://user:password@…` in
+  Apple's Screen Sharing, with the login from `/password`.
 
 qem forwards the same port and shows it with pomona, which speaks Standard mode with
 Adaptive quality (security type 30). Observed on 2026-10-30, with TigerVNC as the

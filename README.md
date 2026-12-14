@@ -5,9 +5,11 @@
 sessions and sync a project folder. It does this without Node or npm, and it runs natively
 on Windows as well as on macOS and Linux.
 
-It covers the session part of NoMac's official `nomac` CLI: login, start/stop, exec/jobs,
-ssh, sync/pull, and the Mac's desktop in a window. Every command is a thin layer over
+It covers the session part of NoMac's official `nomac` CLI: `login`, `start`/`stop`,
+`exec`/`job`, `ssh`, `sync`/`pull` and `desktop`. Every command is a thin layer over
 the library, so other Python programs can do the same things without the CLI.
+The `desktop` command is special: it opens a built-in VNC viewer (thanks to
+[pomona](https://pypi.org/project/pomona/)) on the three major platforms, signed in with the API key alone, whereas `nomac` uses the browser via nomac.app web login on non-macOS platforms.
 
 ## Install and use
 
