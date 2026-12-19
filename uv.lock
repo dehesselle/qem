@@ -274,15 +274,15 @@ wheels = [
 
 [[package]]
 name = "pomona"
-version = "0.1.0"
+version = "0.2.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "cryptography" },
 ]
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/f8/13/8bc81458ace2450d0afef245ef625135d9f668ccbcc564db6bee9bf17ccb/pomona-0.1.0-cp312-abi3-macosx_11_0_arm64.whl", hash = "sha256:4103de91b0416778b52c537080028751e50bdac4726de531786c81dae42cf229", size = 2241673, upload-time = "2026-11-08T23:15:17.634Z" },
-    { url = "https://files.pythonhosted.org/packages/6f/c9/257317fb16138eb71decf52b0d87d4e7b4caf49b91bdf149b1f3e4e9007c/pomona-0.1.0-cp312-abi3-manylinux_2_28_x86_64.whl", hash = "sha256:7eb7e3edaa5d6d1f54ff9b3e141e7951ac69fe8fec268f6c39e3a89ee59a6138", size = 3919953, upload-time = "2026-11-08T23:15:19.41Z" },
-    { url = "https://files.pythonhosted.org/packages/b8/23/1f28097ba8c0c4052afa4fa08705f57f1f149f5da06b2490226c0a51ebe9/pomona-0.1.0-cp312-abi3-win_amd64.whl", hash = "sha256:cb5ecbdcc645501448dc5b31d29007029f8e8208ac5c937b789fbc4208394bae", size = 2249608, upload-time = "2026-11-08T23:15:20.852Z" },
+    { url = "https://files.pythonhosted.org/packages/68/78/6ff364765e369f35ef386b183318e48317a1b48c82736e53a7e5ae15346a/pomona-0.2.0-cp312-abi3-macosx_11_0_arm64.whl", hash = "sha256:1c651a041ed93e737a981b3e742c76e0a26695aca89698596487285f6ecd22d2", size = 2245897, upload-time = "2026-12-19T21:42:37.04Z" },
+    { url = "https://files.pythonhosted.org/packages/d0/7c/bca52a8c97668b317cd3e472cb21d8edb16e8372a4dbf79f10165d8dccec/pomona-0.2.0-cp312-abi3-manylinux_2_28_x86_64.whl", hash = "sha256:141b097bd9057e24bcd9b5acc87dac68b22a0e2ec593ec1e888e0c4112e64fc3", size = 3925839, upload-time = "2026-12-19T21:42:39.046Z" },
+    { url = "https://files.pythonhosted.org/packages/54/8b/b800ec80da2a17963c6215f854ba553336ac8c0230a5f1afaaebc657fac9/pomona-0.2.0-cp312-abi3-win_amd64.whl", hash = "sha256:d1d00c86f594e0adedd92eff63b0d745aa5516a4c374b374db2ae1032dbf1a41", size = 2257278, upload-time = "2026-12-19T21:42:40.992Z" },
 ]
 
 [[package]]
