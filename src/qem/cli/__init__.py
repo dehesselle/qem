@@ -60,8 +60,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--drive",
         metavar="NAME",
-        help="drive to use as ~/drive, remembered for this folder; 'none' starts "
-        "without one, 'account' forgets the name and lets NoMac choose",
+        help="drive to use as ~/drive, remembered for this folder (default: one named "
+        "after the folder); 'none' starts without one",
     )
     p.add_argument(
         "--request-key", help="reuse after a lost response so no second Mac starts"

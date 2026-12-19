@@ -105,6 +105,7 @@ From NoMac's docs on 2026-12-19, not checked live:
 
 - `access.drive` also takes `"none"` (no drive) and `"account"` (the same as leaving it
   out, but it wins over the account's saved defaults).
+- A drive's name is 1 to 64 of `A-Z a-z 0-9 . _ : @ -`.
 - A drive holds 20 GB; one made before 2026-10-19 keeps its 50 GB. It is deleted after 30
   days without a session.
 - The first 10 drives (the default and named ones) are free. Past them, each save costs

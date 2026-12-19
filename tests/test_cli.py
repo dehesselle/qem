@@ -3,8 +3,11 @@
 # SPDX-License-Identifier: 0BSD
 
 import json
+import re
 import subprocess
 import sys
+import unicodedata
+from pathlib import PurePosixPath
 
 import httpx
 import pytest
@@ -12,7 +15,12 @@ import pytest
 from qem import Nomac, NomacError, TransferError, ssh
 from qem.cli import EXIT_STILL_RUNNING, main
 from qem.cli.commands import copy_to_clipboard, parse_duration, parse_forward
-from qem.cli.project_store import ProjectStore, find_identity, sessions_root
+from qem.cli.project_store import (
+    ProjectStore,
+    drive_name,
+    find_identity,
+    sessions_root,
+)
 
 
 @pytest.fixture
@@ -194,28 +202,64 @@ def test_start_remembers_the_drive(cli, api, fake_keygen, capsys):
     assert started_with(api) == [{"drive": "app"}] * 2
 
 
-def test_start_without_a_drive_sends_none(cli, api, fake_keygen):
-    serve_mac(api, drive="default")
+def test_start_names_the_drive_after_the_folder(cli, api, fake_keygen):
+    serve_mac(api, drive="MyApp")
     assert cli("start") == 0
-    assert started_with(api) == [None]
-    assert ProjectStore().drive is None  # what NoMac chose is not remembered
+    assert started_with(api) == [{"drive": "MyApp"}]
+    assert cli("stop") == 0
+    assert not ProjectStore().path.exists()  # only a name the user gave is kept
 
 
-def test_start_drive_none_and_account(cli, api, fake_keygen):
-    ProjectStore().save({"drive": "app"})
+def test_start_without_a_drive_is_not_remembered(cli, api, fake_keygen):
     serve_mac(api)
-    assert cli("start", "--drive", "none") == 0
-    assert cli("stop") == 0
-    assert ProjectStore().drive == "app"
-    assert cli("start", "--drive", "account") == 0
-    assert cli("stop") == 0
-    assert ProjectStore().drive is None and not ProjectStore().path.exists()
-    assert started_with(api) == [{"drive": "none"}, {"drive": "account"}]
+    ProjectStore().save({"drive": "app"})
+    for args in (["--drive", "none"], []):
+        assert cli("start", *args) == 0
+        assert cli("stop") == 0
+    assert started_with(api) == [{"drive": "none"}, {"drive": "app"}]
 
 
-def test_start_refuses_an_empty_drive_name(cli, api):
-    assert cli("start", "--drive", "") == 1
+@pytest.mark.parametrize("drive", ["", "account"])
+def test_start_refuses_what_is_no_drive(cli, api, drive, capsys):
+    assert cli("start", "--drive", drive) == 1
+    assert "--drive needs the name" in capsys.readouterr().err
     assert api.requests == []
+
+
+@pytest.mark.parametrize("name", ["MyApp", "a.b_c:d@e-1", "x" * 64, "drive-x"])
+def test_drive_name_is_the_folder_name(name):
+    assert drive_name(PurePosixPath("/code", name)) == name
+
+
+@pytest.mark.parametrize(
+    "name, start",
+    [
+        ("My App", "My-App-"),
+        ("Müller", "M-ller-"),
+        ("項目", "--"),
+        ("x" * 65, "x" * 55 + "-"),
+        ("default", "default-"),
+        ("None", "None-"),
+        ("account", "account-"),
+        ("drive-2", "drive-2-"),
+    ],
+)
+def test_drive_name_cleans_up_other_folder_names(name, start):
+    drive = drive_name(PurePosixPath("/code", name))
+    assert re.fullmatch(re.escape(start) + "[0-9a-f]{8}", drive) and len(drive) <= 64
+    # the same from every computer, however it spells the ü
+    decomposed = unicodedata.normalize("NFD", name)
+    assert drive_name(PurePosixPath("/home/me", decomposed)) == drive
+
+
+def test_drive_name_tells_cleaned_up_folders_apart():
+    names = {drive_name(PurePosixPath("/", n)) for n in ("My App", "My+App", "My-App")}
+    assert len(names) == 3
+
+
+def test_drive_name_needs_a_folder_name():
+    with pytest.raises(NomacError, match="--drive NAME"):
+        drive_name(PurePosixPath("/"))
 
 
 def test_refused_start_remembers_no_drive(cli, api, fake_keygen, capsys):

@@ -35,11 +35,9 @@ from ..models import Job, SessionInfo
 from ..nomac import Nomac
 from ..transport import Transport
 from . import EXIT_STILL_RUNNING
-from .project_store import ProjectStore, find_identity
+from .project_store import ProjectStore, drive_name, find_identity
 
-# Values of `start --drive` that are not the name of a drive.
-NO_DRIVE = "none"
-ACCOUNT_DRIVE = "account"
+NO_DRIVE = "none"  # the API's word for starting without a drive
 
 LIMITS_URL = "https://nomac.app/dash?ask=limits"
 
@@ -151,8 +149,8 @@ def cmd_credits(args: argparse.Namespace) -> int:
 
 def cmd_start(args: argparse.Namespace) -> int:
     nm, store = Nomac(), ProjectStore()
-    if args.drive == "":
-        raise NomacError(f"--drive needs a name, {NO_DRIVE!r} or {ACCOUNT_DRIVE!r}")
+    if args.drive in ("", "account"):  # the API takes "account" as "you choose"
+        raise NomacError(f"--drive needs the name of a drive, or {NO_DRIVE!r}")
     if mac := running(nm, store):
         has = mac.info.drive or NO_DRIVE
         if args.drive and args.drive != has:
@@ -166,13 +164,14 @@ def cmd_start(args: argparse.Namespace) -> int:
         print_session(mac.wait_ready(args.wait))
         return 0
 
+    drive = args.drive or store.drive or drive_name(store.project)
     request_key = args.request_key or new_request_key("qem-cli")
     try:
         mac = nm.start(
             max_duration=parse_duration(args.max_duration),
             idle_timeout=parse_duration(args.idle_timeout),
             max_cost=args.max_cost,
-            drive=args.drive or store.drive,
+            drive=drive,
             request_key=request_key,
             wait=None,
         )
@@ -188,7 +187,7 @@ def cmd_start(args: argparse.Namespace) -> int:
             if not (isinstance(using, list) and using):
                 raise
             raise NomacError(
-                f"drive {args.drive or store.drive!r} is on Mac {using[0]}, and a drive "
+                f"drive {drive!r} is on Mac {using[0]}, and a drive "
                 f"is on one Mac at a time. `qem attach {using[0]}` uses that Mac for this "
                 "folder; `qem start --drive NAME` starts one with another drive."
             ) from e
@@ -208,9 +207,7 @@ def cmd_start(args: argparse.Namespace) -> int:
         "identity": str(mac.identity) if mac.identity else None,
         "request_key": request_key,
     }
-    if args.drive == ACCOUNT_DRIVE:
-        record["drive"] = None
-    elif args.drive and args.drive != NO_DRIVE:
+    if args.drive and args.drive != NO_DRIVE:
         record["drive"] = args.drive
     store.save(record)
     err(f"Waiting for {mac.id} to be ready ...")

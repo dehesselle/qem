@@ -2,17 +2,20 @@
 #
 # SPDX-License-Identifier: 0BSD
 
-"""Which session belongs to which project folder (CLI only)."""
+"""Which session and which drive belong to which project folder (CLI only)."""
 
 from __future__ import annotations
 
 import hashlib
 import json
 import os
+import re
+import unicodedata
 from pathlib import Path
 from typing import Any
 
 from .. import config
+from ..errors import NomacError
 
 
 def sessions_root() -> Path:
@@ -23,6 +26,26 @@ def sessions_root() -> Path:
 def _key(folder: Path) -> str:
     # normcase: on Windows C:\Code\App and c:\code\app are the same folder.
     return hashlib.sha256(os.path.normcase(str(folder)).encode()).hexdigest()[:24]
+
+
+def drive_name(folder: Path) -> str:
+    """The drive a project folder gets when the user names none.
+
+    It is the folder's name, like the folder `sync` uploads to, so a project has
+    the same drive from every computer. NoMac allows 1 to 64 characters of
+    A-Z a-z 0-9 . _ : @ - and gives some names a meaning. Any other folder name is
+    cleaned up and gets a hash of the original, so two of them stay apart.
+    """
+    name = unicodedata.normalize("NFC", folder.name)
+    if not name:
+        raise NomacError(
+            f"{folder} has no folder name to use for a drive: pass --drive NAME"
+        )
+    clean = re.sub(r"[^A-Za-z0-9._:@-]+", "-", name)
+    reserved = re.fullmatch(r"default|none|account|drive-\d+", name, re.IGNORECASE)
+    if clean == name and len(name) <= 64 and not reserved:
+        return name
+    return f"{clean[:55]}-{hashlib.sha256(name.encode()).hexdigest()[:8]}"
 
 
 def _read(path: Path) -> dict[str, Any] | None:

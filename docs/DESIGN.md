@@ -117,12 +117,19 @@ changed parts of a file, which matters little for source code.
 - The record of a running Mac is never replaced. It may be the only one with the path to
   the Mac's SSH key, and the Mac would keep billing unnoticed. `start` uses the running Mac,
   and `attach` refuses another one.
-- The record also holds the drive's name, which outlives the Mac: `stop` removes
-  everything else. The name belongs to this folder's Mac, because a drive is on one Mac at
-  a time. Like the rest of the record it is CLI state (principle 2), so `Nomac.start` takes
-  `drive` as an argument and remembers nothing.
-- Only a drive the user named is remembered. Remembering the one NoMac chose would pin the
-  first folder to the default drive, and starts there would fail while another Mac has it.
+- The CLI always names the drive. Left to choose, NoMac gives the account's default drive
+  to the first Mac and a new, empty one to the next, so a project's files and caches would
+  depend on the order of the starts. One drive per project also gives each its own 20 GB
+  and lets projects run side by side. The price is that projects share no caches, and that
+  each drive expires on its own.
+- The name is the folder's (`project_store.drive_name`), as for the folder `sync` uploads
+  to, and not its path, so a project has the same drive from every computer. Two folders
+  with the same name collide visibly: the second start fails with `drive_in_use`.
+- A name the user gave with `--drive` is kept in the record and outlives the Mac: `stop`
+  removes everything else. It belongs to this folder's Mac, because a drive is on one Mac
+  at a time.
+- Both are CLI matters (principle 2). `Nomac.start` takes `drive` as an argument, and
+  without it NoMac chooses.
 
 ## Platform choices
 

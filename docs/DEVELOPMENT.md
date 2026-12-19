@@ -107,8 +107,8 @@ qem stop
 To check drives and several Macs, use two folders, with the same caps on every `start`:
 
 ```sh
-(cd one && qem start)                           # drive: default
-(cd two && qem start)                           # another drive, with NoMac's message
+(cd one && qem start)                           # drive: one
+(cd two && qem start)                           # drive: two
 (cd two && qem attach <MAC_OF_ONE>)             # error; two keeps its Mac
 (cd two && qem stop && qem start --drive qem-test && qem sync .)
 (cd one && qem stop && qem start --drive qem-test)   # error that names two's Mac

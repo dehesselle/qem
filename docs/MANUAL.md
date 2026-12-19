@@ -42,7 +42,8 @@ Options for `start`:
 - `--max-duration TIME`: hard limit, up to 8h (default `2h`).
 - `--idle-timeout TIME`: stop after this much idle time (default `10m`).
 - `--max-cost USD`: spend cap in dollars (default 5).
-- `--drive NAME`: the drive to use as `~/drive` (see [Drives](#drives)).
+- `--drive NAME`: the drive to use as `~/drive` (default: one named after the folder, see
+  [Drives](#drives)).
 - `--request-key KEY`: reuse after a lost response, so no second Mac starts. Repeat the
   same command, with the same options.
 - `--wait S`: how long to wait for `ready` (default 240). If the time runs out, the Mac
@@ -59,34 +60,35 @@ ssh, sync and pull need the SSH key the Mac was started with. A Mac started else
 there, and build caches live there too. Everything else on a Mac is gone after `stop`.
 The account can have many drives, but each is on one Mac at a time.
 
-Without `--drive`, a Mac gets the account's default drive. While another Mac has that one,
-it gets a new, empty drive named `drive-2`, `drive-3` and so on. To give a project a drive
-of its own, name it once:
-
-```sh
-qem start --drive myapp     # made empty the first time
-qem stop
-qem start                   # myapp again
-```
+Each project folder gets a drive with the folder's name, made empty the first time. The
+name alone counts, so the project has the same drive from every computer.
 
 | `--drive` | Effect |
 | --- | --- |
-| a name | Use that drive, and remember it for this folder's later starts. `default` is the account's default drive. |
+| not given | The drive this folder was last given by name, else the one named after the folder. |
+| a name | Use that drive, and remember it for this folder's later starts. |
 | `none` | Start without a drive, this time only. A remembered name stays. |
-| `account` | Forget the remembered name and let NoMac choose. |
 
 - `start` and `status` show which drive the Mac has, with NoMac's message about it if
-  there is one. To keep a drive that NoMac chose, run `qem start --drive NAME` with its
-  name, also while the Mac runs.
-- If another Mac has the named drive, `start` stops with an error that names that Mac.
+  there is one.
+- NoMac allows 1 to 64 letters, digits and `. _ : @ -` in a name. For a folder name that
+  doesn't fit, or that means something to NoMac (such as `default` or `drive-2`), qem
+  replaces what isn't allowed with `-` and adds a hash: `My App` becomes
+  `My-App-` plus 8 hex digits.
+- Two folders with the same name share a drive. If another Mac has the drive, `start`
+  stops with an error that names that Mac. Give one of the folders another `--drive`.
 - A start right after a stop may wait until the drive is saved. With a lot of new data
   that can take longer than `--wait`.
+- A drive holds 20 GB. The account's first 10 are free. Past them, NoMac charges 1¢ per GB
+  of changed data each time a drive is saved, which happens when its Mac stops.
 - NoMac deletes a drive after 30 days without a session. Keep the source in git too.
+- Older qem versions used the account's default drive for every project.
+  `--drive default` still does.
 
 ### Several Macs
 
-Use one folder per Mac, for example git worktrees, and run `qem start` in each. Give each
-folder its own `--drive`, so that it gets its files and caches back next time.
+Use one folder per Mac, for example git worktrees, and run `qem start` in each. Folders
+with different names get different drives.
 
 - The account's limit is `concurrency_limit` in `qem credits`. At the limit, `start` stops
   with an error that lists the running Macs. Raise it at
@@ -270,8 +272,9 @@ finally:
   pass `identity=` (a private key path whose `.pub` sits next to it). Pass `ssh=False`
   for a Mac reached only through the API. `wait=None` returns without waiting until it
   is ready.
-- `Nomac.start(drive=NAME)` picks the drive; `"none"` and `"account"` work as in
-  [Drives](#drives). The library remembers no drive: without `drive=`, NoMac chooses.
+- `Nomac.start(drive=NAME)` picks the drive, and `drive="none"` starts without one. The
+  library knows no project folder: without `drive=`, NoMac chooses, which means the
+  account's default drive, or a new, empty one while another Mac has that.
   `SessionInfo.drive` and `.drive_message` say which drive a Mac has.
 - `MacSession.stop()` deletes the known_hosts entry and a key that qem generated. A
   key you passed in stays.
