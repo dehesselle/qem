@@ -17,7 +17,7 @@ environment variables qem uses.
 ## Commands
 
 A Mac belongs to the folder you ran `start` or `attach` in. Run later commands in that
-folder.
+folder. A folder has one Mac at a time; see [Several Macs](#several-macs).
 
 ### Account
 
@@ -31,9 +31,9 @@ folder.
 
 | Command | What it does |
 | --- | --- |
-| `start` | Start a Mac and wait until it is ready. If this folder already has a running Mac, use that one. If another Mac runs and `--parallel` is not set, stop with an error that names it. `attach` then uses it for this folder. |
-| `status [--json]` | Show the state, the cost so far and when the Mac stops. |
-| `attach [SESSION_ID]` | Use an existing Mac for this folder (default: the first running one). |
+| `start` | Start a Mac and wait until it is ready. If this folder already has a running Mac, use that one. |
+| `status [--json]` | Show the state, the cost so far, when the Mac stops and its drive. |
+| `attach [SESSION_ID]` | Use an existing Mac for this folder (default: this folder's own Mac if it runs, else the first running one). While this folder's Mac runs, attaching another one is an error. |
 | `extend [MINUTES]` | Add time (default 60). The API allows up to 8 hours in total. |
 | `stop [--wait S]` | Stop the Mac, wait until it reports `stopped` (default up to 90 s), then delete its key and known_hosts. |
 
@@ -42,14 +42,59 @@ Options for `start`:
 - `--max-duration TIME`: hard limit, up to 8h (default `2h`).
 - `--idle-timeout TIME`: stop after this much idle time (default `10m`).
 - `--max-cost USD`: spend cap in dollars (default 5).
-- `--parallel`: start another Mac even if one runs. It runs without the account's drive.
-- `--request-key KEY`: reuse after a lost response, so no second Mac starts.
-- `--wait S`: how long to wait for `ready` (default 240).
+- `--drive NAME`: the drive to use as `~/drive` (see [Drives](#drives)).
+- `--request-key KEY`: reuse after a lost response, so no second Mac starts. Repeat the
+  same command, with the same options.
+- `--wait S`: how long to wait for `ready` (default 240). If the time runs out, the Mac
+  keeps starting. Run `qem start` again to go on waiting.
 
 `TIME` is `90s`, `45m`, `2h`, or a bare number of minutes.
 
 ssh, sync and pull need the SSH key the Mac was started with. A Mac started elsewhere
 (the npm CLI, the web, another computer) can be used with `exec` but not with ssh.
+
+### Drives
+
+`~/drive` on the Mac is a drive that NoMac keeps between sessions. `sync` puts projects
+there, and build caches live there too. Everything else on a Mac is gone after `stop`.
+The account can have many drives, but each is on one Mac at a time.
+
+Without `--drive`, a Mac gets the account's default drive. While another Mac has that one,
+it gets a new, empty drive named `drive-2`, `drive-3` and so on. To give a project a drive
+of its own, name it once:
+
+```sh
+qem start --drive myapp     # made empty the first time
+qem stop
+qem start                   # myapp again
+```
+
+| `--drive` | Effect |
+| --- | --- |
+| a name | Use that drive, and remember it for this folder's later starts. `default` is the account's default drive. |
+| `none` | Start without a drive, this time only. A remembered name stays. |
+| `account` | Forget the remembered name and let NoMac choose. |
+
+- `start` and `status` show which drive the Mac has, with NoMac's message about it if
+  there is one. To keep a drive that NoMac chose, run `qem start --drive NAME` with its
+  name, also while the Mac runs.
+- If another Mac has the named drive, `start` stops with an error that names that Mac.
+- A start right after a stop may wait until the drive is saved. With a lot of new data
+  that can take longer than `--wait`.
+- NoMac deletes a drive after 30 days without a session. Keep the source in git too.
+
+### Several Macs
+
+Use one folder per Mac, for example git worktrees, and run `qem start` in each. Give each
+folder its own `--drive`, so that it gets its files and caches back next time.
+
+- The account's limit is `concurrency_limit` in `qem credits`. At the limit, `start` stops
+  with an error that lists the running Macs. Raise it at
+  <https://nomac.app/dash?ask=limits>.
+- qem never replaces a folder's record of a running Mac, because that could lose the path
+  to the Mac's SSH key. To use another Mac in a folder, stop its Mac first or wait until it
+  stops.
+- Two folders can use the same Mac through `attach`. `stop` in either one stops it for both.
 
 ### Running commands
 
@@ -139,7 +184,8 @@ qem pull [LOCAL] --from REMOTE [--overwrite]
 ```
 
 - `sync` uploads the folder to `/Users/agent/drive/src/<folder name>` on the Mac, using
-  the folder's name exactly as it is, spaces and all. `~/drive` is persistent storage.
+  the folder's name exactly as it is, spaces and all. `~/drive` is kept after `stop`
+  (see [Drives](#drives)).
   Older qem versions replaced unusual characters with `-`, so a project synced with one of
   them is sent in full once, to the new name.
 - **What it sends:** only files that are new or changed. It compares size, modification
@@ -224,6 +270,9 @@ finally:
   pass `identity=` (a private key path whose `.pub` sits next to it). Pass `ssh=False`
   for a Mac reached only through the API. `wait=None` returns without waiting until it
   is ready.
+- `Nomac.start(drive=NAME)` picks the drive; `"none"` and `"account"` work as in
+  [Drives](#drives). The library remembers no drive: without `drive=`, NoMac chooses.
+  `SessionInfo.drive` and `.drive_message` say which drive a Mac has.
 - `MacSession.stop()` deletes the known_hosts entry and a key that qem generated. A
   key you passed in stays.
 - `Nomac.session(id, identity=...)` gives a handle to an existing Mac.
@@ -250,8 +299,9 @@ finally:
     `PreconditionFailed`.
   - The others are `NotLoggedIn`, `NetworkError`, `LoginFailed`, `WaitTimeout`,
     `TunnelError` and `TransferError`.
-- Starting while a Mac already runs raises `ApiError` with status 409 and code
-  `session_limit_reached`.
+- `start` raises `ApiError` with status 409 and code `session_limit_reached` when the
+  account already runs as many Macs as it may, and `drive_in_use` when another Mac has the
+  named drive.
 
 ## Files and environment
 
@@ -264,7 +314,7 @@ finally:
 | `<QEM_HOME>/credentials.json` | Stored API key. |
 | `<QEM_HOME>/keys/` | SSH keys made by `start`; deleted by `stop`. |
 | `<QEM_HOME>/known_hosts/<session>` | Pinned host key of each Mac. |
-| `<QEM_HOME>/projects/<hash>.json` | Which Mac belongs to which project folder (CLI). The hash is of the folder's full path. |
+| `<QEM_HOME>/projects/<hash>.json` | Which Mac and which drive belong to which project folder (CLI). The hash is of the folder's full path. |
 | `<QEM_HOME>/mux/` | Sockets of shared ssh connections (not on Windows). |
 | `<QEM_HOME>/ssh_config.d/` | Host blocks written by `ssh-config`. |
 | `QEM_TUNNEL_*` | Internal: hands the access token from qem to its own ProxyCommand. |

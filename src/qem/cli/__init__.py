@@ -58,7 +58,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="spend cap in dollars (default: 5)",
     )
     p.add_argument(
-        "--parallel", action="store_true", help="start another Mac even if one runs"
+        "--drive",
+        metavar="NAME",
+        help="drive to use as ~/drive, remembered for this folder; 'none' starts "
+        "without one, 'account' forgets the name and lets NoMac choose",
     )
     p.add_argument(
         "--request-key", help="reuse after a lost response so no second Mac starts"
@@ -76,7 +79,11 @@ def build_parser() -> argparse.ArgumentParser:
     p = cmd("sessions", "list the account's Macs")
     p.add_argument("--json", action="store_true")
     p = cmd("attach", "use a running Mac for this project folder")
-    p.add_argument("session_id", nargs="?", help="default: the account's running Mac")
+    p.add_argument(
+        "session_id",
+        nargs="?",
+        help="default: this folder's Mac if it runs, else the first running one",
+    )
     p = cmd("extend", "add time to this project's Mac")
     p.add_argument("minutes", type=int, nargs="?", default=60)
     p = cmd("stop", "stop this project's Mac")

@@ -104,6 +104,18 @@ qem desktop                 # pomona's window opens signed in; closing it ends t
 qem stop
 ```
 
+To check drives and several Macs, use two folders, with the same caps on every `start`:
+
+```sh
+(cd one && qem start)                           # drive: default
+(cd two && qem start)                           # another drive, with NoMac's message
+(cd two && qem attach <MAC_OF_ONE>)             # error; two keeps its Mac
+(cd two && qem stop && qem start --drive qem-test && qem sync .)
+(cd one && qem stop && qem start --drive qem-test)   # error that names two's Mac
+(cd two && qem stop && qem start && qem sync .) # drive: qem-test, sends 0 files
+(cd two && qem stop); qem sessions              # nothing left running
+```
+
 Record what the service actually returned in [protocol.md](protocol.md).
 
 On Windows, run this in PowerShell (Windows OpenSSH) and in Git Bash (MSYS ssh). In Git

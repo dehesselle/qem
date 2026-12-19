@@ -48,6 +48,10 @@ def _time(value: Any) -> datetime | None:
     return None
 
 
+def _text(value: Any) -> str | None:
+    return value if isinstance(value, str) and value else None
+
+
 @dataclass(frozen=True)
 class SessionInfo:
     id: str
@@ -56,12 +60,16 @@ class SessionInfo:
     idle_deadline_at: datetime | None = None
     hard_deadline_at: datetime | None = None
     failure_code: str | None = None
+    drive: str | None = None  # name of the drive at ~/drive
+    drive_message: str | None = None  # what NoMac says about that drive
     raw: dict[str, Any] = field(default_factory=dict, repr=False)
 
     @classmethod
     def from_json(cls, body: dict[str, Any]) -> SessionInfo:
         s = unwrap(body, "session")
         activity = s.get("activity") or {}
+        drive = s.get("drive")
+        drive = drive if isinstance(drive, dict) else {}
         return cls(
             id=str(s.get("id", "")),
             state=str(s.get("state", "unknown")),
@@ -69,6 +77,8 @@ class SessionInfo:
             idle_deadline_at=_time(activity.get("idle_deadline_at")),
             hard_deadline_at=_time(activity.get("hard_deadline_at")),
             failure_code=s.get("failure_code"),
+            drive=_text(drive.get("name")),
+            drive_message=_text(drive.get("message")),
             raw=s,
         )
 

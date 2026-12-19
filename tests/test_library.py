@@ -11,7 +11,7 @@ import httpx
 import pytest
 
 from qem import ApiError, NetworkError, Nomac, NomacError, WaitTimeout
-from qem.models import OutputChunk
+from qem.models import OutputChunk, SessionInfo
 
 
 @pytest.fixture(autouse=True)
@@ -100,6 +100,30 @@ def test_start_without_ssh_sends_no_key(api, make_client):
     api.on("POST", "/mac/sessions", {"session": {"id": "ses_1", "state": "ready"}})
     mac = make_client().start(ssh=False)
     assert "public_key" not in api.body(0) and mac.identity is None
+    assert "access" not in api.body(0)
+
+
+def test_start_names_the_drive(api, make_client):
+    api.on(
+        "POST",
+        "/mac/sessions",
+        {
+            "session": {
+                "id": "ses_1",
+                "state": "ready",
+                "drive": {"name": "app", "message": "New drive."},
+            }
+        },
+    )
+    mac = make_client().start(ssh=False, drive="app")
+    assert api.body(0)["access"] == {"drive": "app"}
+    assert (mac.info.drive, mac.info.drive_message) == ("app", "New drive.")
+
+
+@pytest.mark.parametrize("drive", [None, "app", [], {}, {"name": 2, "message": ""}])
+def test_session_tolerates_an_odd_drive(drive):
+    info = SessionInfo.from_json({"id": "ses_1", "state": "ready", "drive": drive})
+    assert info.drive is None and info.drive_message is None
 
 
 def test_session_limit_is_raised(api, make_client):

@@ -80,7 +80,8 @@ changed parts of a file, which matters little for source code.
    `Idempotency-Key`. After a `NetworkError` the CLI prints the key to retry with, and the
    library has no automatic retries. The API says to reuse a key and never retry with a
    new one. A generated SSH key is named after the request key, so a retried start sends
-   the same body, and the key is kept after a `NetworkError`.
+   the same body, and the key is kept after a `NetworkError`. The body includes the drive,
+   so the CLI remembers a drive only once NoMac has accepted the start.
 4. **The tunnel's stdout carries SSH bytes and nothing else.** Every diagnostic goes to
    stderr, because ssh reads stdout as the protocol stream.
 5. **Host keys are pinned, never trusted on first use.** The host key from the
@@ -108,6 +109,20 @@ changed parts of a file, which matters little for source code.
    structure or wording. Names, defaults and behaviour come from NoMac's public docs, the
    API or qem's own design. Timeouts rest on measured timings. qem does not imitate the
    npm CLI where the service does not require it.
+
+## Folders, Macs and drives
+
+- The CLI knows one Mac per folder, so no command has to say which Mac it means. Several
+  Macs need several folders, or the library.
+- The record of a running Mac is never replaced. It may be the only one with the path to
+  the Mac's SSH key, and the Mac would keep billing unnoticed. `start` uses the running Mac,
+  and `attach` refuses another one.
+- The record also holds the drive's name, which outlives the Mac: `stop` removes
+  everything else. The name belongs to this folder's Mac, because a drive is on one Mac at
+  a time. Like the rest of the record it is CLI state (principle 2), so `Nomac.start` takes
+  `drive` as an argument and remembers nothing.
+- Only a drive the user named is remembered. Remembering the one NoMac chose would pin the
+  first folder to the default drive, and starts there would fail while another Mac has it.
 
 ## Platform choices
 

@@ -30,7 +30,7 @@ def _read(path: Path) -> dict[str, Any] | None:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
-    return data if isinstance(data, dict) and data.get("id") else None
+    return data if isinstance(data, dict) else None
 
 
 class ProjectStore:
@@ -44,10 +44,14 @@ class ProjectStore:
       attributes `project` (the resolved folder) and `path` (the state file).
     - `load() -> dict | None`: the saved record, or None when there is none, it
       is unreadable, or it has no "id".
+    - `drive`: the drive name remembered for this folder's Mac, or None. It
+      outlives the Mac, so it can be set when `load()` returns None.
     - `save(data: dict)`: write the record privately (`config.write_private`),
-      including the project folder.
+      including the project folder. The remembered drive stays unless `data`
+      has a "drive"; None forgets it.
     - `update(**changes) -> dict`: merge into the record, save, return it.
-    - `clear()`: forget the record (and its folder when empty).
+    - `clear()`: forget the Mac but keep a remembered drive. Without one, the
+      record goes (and its folder when empty).
     """
 
     def __init__(self, project: Path | None = None):
@@ -59,7 +63,7 @@ class ProjectStore:
     def __repr__(self) -> str:
         return f"ProjectStore({str(self.project)!r})"
 
-    def load(self) -> dict[str, Any] | None:
+    def _record(self) -> dict[str, Any] | None:
         data = _read(self.path)
         if data is None:
             return None
@@ -70,8 +74,19 @@ class ProjectStore:
             return None  # a record that belongs to another folder
         return data
 
+    def load(self) -> dict[str, Any] | None:
+        data = self._record()
+        return data if data and data.get("id") else None
+
+    @property
+    def drive(self) -> str | None:
+        name = (self._record() or {}).get("drive")
+        return name if isinstance(name, str) and name else None
+
     def save(self, data: dict[str, Any]) -> None:
-        record = {**data, "project": str(self.project)}
+        record = {"drive": self.drive, **data, "project": str(self.project)}
+        if record["drive"] is None:
+            del record["drive"]
         config.write_private(self.path, json.dumps(record, indent=2) + "\n")
 
     def update(self, **changes: Any) -> dict[str, Any]:
@@ -80,6 +95,9 @@ class ProjectStore:
         return {**data, "project": str(self.project)}
 
     def clear(self) -> None:
+        if self.drive:
+            self.save({})
+            return
         self.path.unlink(missing_ok=True)
         try:
             self.path.parent.rmdir()  # only succeeds once no project has a record

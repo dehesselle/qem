@@ -82,7 +82,7 @@ class Nomac:
         max_duration: int = 2 * 3600,
         idle_timeout: int = 600,
         max_cost: float = 5.0,
-        parallel: bool = False,
+        drive: str | None = None,
         request_key: str | None = None,
         identity: Path | str | None = None,
         ssh: bool = True,
@@ -94,9 +94,16 @@ class Nomac:
         `config.home()`/keys, kept on the returned session and deleted by `stop()`.
         Its name follows from the request key, so a retry after a NetworkError
         with the same `request_key` sends the same public key, as the
-        idempotent API requires. A start while a Mac already runs raises
-        ApiError (409) with code "session_limit_reached"; `live_sessions()`
-        finds the running one. Durations are in seconds, `max_cost` in dollars.
+        idempotent API requires. Durations are in seconds, `max_cost` in dollars.
+
+        `drive` names the drive to mount at ~/drive, made empty the first time.
+        "none" starts without one, and "account" lets NoMac choose: the default
+        drive, or a new one while another Mac has the default. None sends
+        nothing, so the account's saved defaults apply.
+
+        ApiError (409) has the code "drive_in_use" when another Mac has the named
+        drive, and "session_limit_reached" when the account already runs as many
+        Macs as it may; `live_sessions()` lists them.
         """
         request_key = request_key or new_request_key()
         generated = None
@@ -119,8 +126,8 @@ class Nomac:
             body["public_key"] = (
                 Path(f"{identity}.pub").read_text(encoding="utf-8").strip()
             )
-        if parallel:
-            body["parallel"] = True
+        if drive is not None:
+            body["access"] = {"drive": drive}
         try:
             info = SessionInfo.from_json(
                 self.transport.request(

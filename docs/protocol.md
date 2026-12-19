@@ -22,6 +22,8 @@ first and confirmed live later is listed under the package.
     Apple's Screen Sharing, `pull --overwrite`.
   - Sync: `~/drive/src/<folder>` and the skip rules, including `.nomacignore` and
     secret files kept local.
+  - Drives: `access.drive`, the rules for which drive a Mac gets, `drive_in_use`,
+    `drive_limit_reached`, and how many Macs run at once (read on 2026-12-19).
 - **The published `@nomac/cli` package** (0.20.0; 0.21.0 and 0.38.2 for the desktop).
   It was read for what the public docs leave out. The package is UNLICENSED, so only
   facts about the protocol are taken from it, never code, structure, names or wording.
@@ -71,7 +73,7 @@ NoMac publishes no OpenAPI spec: `/openapi.json` and `/api/v1/openapi.json` both
 | `POST /device/token {device_code}` | → `status`: pending, slow_down, approved (+`api_key`), denied, expired, claimed |
 | `GET /me` | `{org:{id, name, tier, created_at}, auth:{via, key_id}, projects, connections}` |
 | `GET /mac/credits` | `{credits:{spendable_microunits, spendable_seconds, concurrency_limit, pricing, …}, purchases, low_credit}`. Amounts are integer strings in microdollars. |
-| `POST /mac/sessions` | Body `{profile:"standard", public_key, limits:{max_duration_seconds, idle_timeout_seconds, spend_cap_microunits}, parallel?}`, with `spend_cap_microunits` as an integer string. While a Mac runs: 409 `session_limit_reached`, with the running id only in the message. |
+| `POST /mac/sessions` | Body `{profile:"standard", public_key, limits:{max_duration_seconds, idle_timeout_seconds, spend_cap_microunits}, access:{drive}?}`, with `spend_cap_microunits` as an integer string. 409 `session_limit_reached` when the account runs its most Macs, `drive_in_use` when another Mac has the drive (see [Drives](#drives)). `parallel` from older clients is accepted and ignored. |
 | `GET /mac/sessions` | `{sessions:[…], limit}` |
 | `GET /mac/sessions/:id` | `{session, image}`. `session.state`: queued, provisioning, ready, stopping, stopped, failed. Also `cost.accrued_microunits`, `activity.idle_deadline_at`/`hard_deadline_at` (epoch milliseconds or null), `failure_code`, `end_reason`, `drive`. |
 | `POST /mac/sessions/:id/extend {minutes}` | 1 to 480; answers `{session, message}`. |
@@ -82,6 +84,38 @@ NoMac publishes no OpenAPI spec: `/openapi.json` and `/api/v1/openapi.json` both
 | `GET …/jobs/:job/output?stream=&cursor=` | `data_base64, next_cursor, eof, tail_base64, tail_offset, total_bytes`. |
 | `POST /mac/sessions/:id/access` | `{session_id, generation, ssh:{username:"agent", host_key}, gateway, token, expires_at}` |
 | `GET /mac/sessions/:id/password` | `{session_id, user:"agent", password, variable:"NOMAC_MAC_PASSWORD"}`. The Mac's login for this session; seen with 24 alphanumeric characters. |
+
+## Drives
+
+Observed on 2026-12-19, with two Macs at once and `concurrency_limit` at 5:
+
+- A second Mac started without `parallel`.
+- The first Mac, started without `access.drive`, got the drive `default`. The second got a
+  new, empty one named `drive-5`, and `drive.message` explained why.
+- `access: {"drive": "qem-test"}` made an empty drive with that name. After a stop, a
+  start with the same name got the same drive back, with its files.
+- The session's `drive` object: `id`, `name`, `default`, `path` (`/Users/agent/drive`),
+  `state` (`mounted`), `source` (`new` or `local`), `base_version`, `used_bytes`,
+  `used_bytes_at`, `saved_version`, and sometimes `message`.
+- Naming a drive that is on a running Mac: 409 `drive_in_use`. The error object also has
+  `running` (session ids), `drive`, `macs` (`id`, `state`, `started_at`, `started_from`,
+  `same_api_key`, …), `limit_name`, `most`, `in_use` and `next`.
+
+From NoMac's docs on 2026-12-19, not checked live:
+
+- `access.drive` also takes `"none"` (no drive) and `"account"` (the same as leaving it
+  out, but it wins over the account's saved defaults).
+- A drive holds 20 GB; one made before 2026-10-19 keeps its 50 GB. It is deleted after 30
+  days without a session.
+- The first 10 drives (the default and named ones) are free. Past them, each save costs
+  1¢ per GB of changed data.
+- The `drive-N` ones NoMac makes are always free, up to 50 per account. Past that, NoMac
+  replaces one that has been unused for 24 hours. If there is none, a start that names no
+  drive answers 409 `drive_limit_reached`.
+- A drive is saved as the Mac stops. A start that needs a drive still being saved waits,
+  free, for up to an hour.
+- An account that has bought credit runs 2 Macs at once. Its owner can raise that to 5, and
+  it becomes 10 after $200 of credit in all.
 
 ## SSH tunnel
 
@@ -126,13 +160,12 @@ Observed on 2026-10-30:
 
 - The Mac runs macOS 26.6.2 on Apple silicon. The user is `agent`, with `/bin/zsh`, and
   the default working directory is `/Users/agent/workspace`.
-- `~/drive` is the account's persistent drive (20 GiB). It is saved as a new version at
-  every stop, and it is deleted 90 days after its last use.
+- `~/drive` is a persistent drive, saved as a new version at every stop (see
+  [Drives](#drives)).
 - A Mac was ready 36 to 47 s after the start call, and stopped 9 to 15 s after the stop
   call.
 - The minimum charge is 1 minute, billed in 1-minute steps. Credit is reserved for the
   time ahead and returned if unused.
-- A `--parallel` Mac runs without the account's drive.
 - Idle timeout, observed on 2026-11-09 with `--idle-timeout 5m`: an ssh command running
   for 400 s kept the Mac up, although `last_command_at` stayed at the last API job.
   With nothing running, the Mac went to `stopped` about 5 minutes after that ssh

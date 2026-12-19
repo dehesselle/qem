@@ -2,6 +2,7 @@
 #
 # SPDX-License-Identifier: 0BSD
 
+import json
 import subprocess
 import sys
 
@@ -149,18 +150,152 @@ def test_payment_required_shows_buy_url(cli, api, capsys):
     assert "https://nomac.app/buy" in capsys.readouterr().err
 
 
-def test_start_refuses_while_another_mac_runs(cli, api, monkeypatch, capsys):
+@pytest.fixture
+def fake_keygen(monkeypatch):
+    def keygen(path):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("k")
+        path.with_name(path.name + ".pub").write_text("ssh-ed25519 K")
+        return path
+
+    monkeypatch.setattr("qem.nomac.generate_identity", keygen)
+
+
+def mac_json(session_id="ses_1", state="ready", drive=None):
+    body = {"id": session_id, "state": state}
+    return {"session": {**body, "drive": {"name": drive}} if drive else body}
+
+
+def serve_mac(api, session_id="ses_1", drive=None):
+    """A start makes this Mac, which is ready at once; a stop ends it."""
+    ready = mac_json(session_id, drive=drive)
+    api.on("POST", "/mac/sessions", ready)
+    api.on("GET", f"/mac/sessions/{session_id}", ready)
+    api.on("DELETE", f"/mac/sessions/{session_id}", mac_json(session_id, "stopped"))
+
+
+def started_with(api):
+    """The `access` object of every start, None where there was none."""
+    return [
+        json.loads(r.content).get("access")
+        for r in api.requests
+        if r.method == "POST" and r.url.path.endswith("/mac/sessions")
+    ]
+
+
+def test_start_remembers_the_drive(cli, api, fake_keygen, capsys):
+    serve_mac(api, drive="app")
+    assert cli("start", "--drive", "app") == 0
+    assert "  drive: app\n" in capsys.readouterr().out
+    assert cli("stop") == 0
+    assert ProjectStore().load() is None and ProjectStore().drive == "app"
+    assert cli("start") == 0
+    assert cli("stop") == 0
+    assert started_with(api) == [{"drive": "app"}] * 2
+
+
+def test_start_without_a_drive_sends_none(cli, api, fake_keygen):
+    serve_mac(api, drive="default")
+    assert cli("start") == 0
+    assert started_with(api) == [None]
+    assert ProjectStore().drive is None  # what NoMac chose is not remembered
+
+
+def test_start_drive_none_and_account(cli, api, fake_keygen):
+    ProjectStore().save({"drive": "app"})
+    serve_mac(api)
+    assert cli("start", "--drive", "none") == 0
+    assert cli("stop") == 0
+    assert ProjectStore().drive == "app"
+    assert cli("start", "--drive", "account") == 0
+    assert cli("stop") == 0
+    assert ProjectStore().drive is None and not ProjectStore().path.exists()
+    assert started_with(api) == [{"drive": "none"}, {"drive": "account"}]
+
+
+def test_start_refuses_an_empty_drive_name(cli, api):
+    assert cli("start", "--drive", "") == 1
+    assert api.requests == []
+
+
+def test_refused_start_remembers_no_drive(cli, api, fake_keygen, capsys):
+    error = {"code": "drive_in_use", "message": "Long text", "running": ["ses_2"]}
+    api.on("POST", "/mac/sessions", (409, {"error": error}))
+    assert cli("start", "--drive", "app") == 1
+    err = capsys.readouterr().err
+    assert "drive 'app' is on Mac ses_2" in err and "qem attach ses_2" in err
+    assert ProjectStore().drive is None
+
+    # without the Mac's id, NoMac's own message has to do
+    del error["running"]
+    api.on("POST", "/mac/sessions", (409, {"error": error}))
+    assert cli("start", "--drive", "app") == 1
+    assert "Long text (drive_in_use)" in capsys.readouterr().err
+
+
+def test_unanswered_start_remembers_no_drive(cli, fake_keygen, monkeypatch, capsys):
+    def lost(request):
+        raise httpx.ConnectError("lost")
+
     monkeypatch.setattr(
-        "qem.nomac.generate_identity",
-        lambda path: (
-            (
-                path.parent.mkdir(parents=True),
-                path.write_text("k"),
-                path.with_name(path.name + ".pub").write_text("ssh-ed25519 K"),
-            )[0]
-            or path
-        ),
+        "qem.cli.commands.Nomac",
+        lambda: Nomac(http_client=httpx.Client(transport=httpx.MockTransport(lost))),
     )
+    assert cli("start", "--drive", "app") == 1
+    assert "Repeat the same command with --request-key" in capsys.readouterr().err
+    assert ProjectStore().drive is None
+
+
+def test_start_with_a_running_mac_and_a_drive(cli, api, capsys):
+    attach()
+    api.on("GET", "/mac/sessions/ses_1", mac_json(drive="drive-2"))
+    before = ProjectStore().load()
+    assert cli("start", "--drive", "app") == 1
+    assert "'drive-2'" in capsys.readouterr().err
+    assert ProjectStore().load() == before
+
+    # naming the drive it has keeps that drive for the next Mac
+    assert cli("start", "--drive", "drive-2") == 0
+    assert ProjectStore().drive == "drive-2"
+    assert started_with(api) == []
+
+
+def test_attach_never_replaces_a_running_mac(cli, api, capsys):
+    ProjectStore().save({"id": "ses_1", "identity": None, "synced_dir": "/x"})
+    api.on("GET", "/mac/sessions/ses_1", mac_json("ses_1"))
+    api.on("GET", "/mac/sessions/ses_2", mac_json("ses_2"))
+    api.on(
+        "GET",
+        "/mac/sessions",
+        {"sessions": [mac_json("ses_2")["session"], mac_json("ses_1")["session"]]},
+    )
+    before = ProjectStore().load()
+    assert cli("attach", "ses_2") == 1
+    assert "ses_1 is still running" in capsys.readouterr().err
+    assert ProjectStore().load() == before
+    assert cli("attach", "ses_1") == 0
+    assert cli("attach") == 0
+    assert ProjectStore().load() == before
+
+
+@pytest.mark.parametrize(
+    "gone",
+    [
+        mac_json("ses_1", "stopped"),
+        (404, {"error": {"code": "not_found", "message": "no such session"}}),
+    ],
+)
+def test_attach_replaces_a_mac_that_is_gone(cli, api, gone):
+    ProjectStore().save({"id": "ses_1", "drive": "app", "synced_dir": "/x"})
+    api.on("GET", "/mac/sessions/ses_1", gone)
+    api.on("GET", "/mac/sessions/ses_2", mac_json("ses_2"))
+    assert cli("attach", "ses_2") == 0
+    record = ProjectStore().load()
+    assert record["id"] == "ses_2" and "synced_dir" not in record
+    assert ProjectStore().drive == "app"
+
+
+def test_start_at_the_session_limit(cli, api, fake_keygen, capsys):
     api.on(
         "POST",
         "/mac/sessions",
@@ -178,7 +313,7 @@ def test_start_refuses_while_another_mac_runs(cli, api, monkeypatch, capsys):
     )
     assert cli("start") == 1
     err = capsys.readouterr().err
-    assert "ses_run" in err and "qem attach ses_run" in err and "--parallel" in err
+    assert "qem attach ses_run" in err and "nomac.app/dash?ask=limits" in err
     assert "ses_old" not in err
     assert ProjectStore().load() is None
 
@@ -377,6 +512,20 @@ def test_store_lives_outside_the_project(tmp_path, isolated_home):
 
     store.clear()
     assert store.load() is None and not sessions_root().exists()
+
+
+def test_store_keeps_the_drive_without_a_mac(tmp_path):
+    store = ProjectStore(tmp_path)
+    store.save({"id": "ses_1", "drive": "app"})
+    store.save({"id": "ses_2"})
+    assert store.load()["drive"] == "app"
+    store.clear()
+    assert store.load() is None and store.drive == "app"
+    assert find_identity("ses_2") is None
+    store.save({"id": "ses_3", "drive": None})
+    assert store.drive is None and "drive" not in store.load()
+    store.clear()
+    assert not store.path.exists()
 
 
 def test_store_ignores_broken_records(tmp_path):

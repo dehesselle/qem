@@ -22,13 +22,26 @@ from typing import Any
 from .. import config, upload, vnc
 from .. import ssh as ssh_mod
 from ..device_login import DeviceLogin
-from ..errors import ApiError, NetworkError, NomacError, PaymentRequired, TransferError
+from ..errors import (
+    ApiError,
+    NetworkError,
+    NomacError,
+    NotFound,
+    PaymentRequired,
+    TransferError,
+)
 from ..mac_session import MacSession, new_request_key
 from ..models import Job, SessionInfo
 from ..nomac import Nomac
 from ..transport import Transport
 from . import EXIT_STILL_RUNNING
 from .project_store import ProjectStore, find_identity
+
+# Values of `start --drive` that are not the name of a drive.
+NO_DRIVE = "none"
+ACCOUNT_DRIVE = "account"
+
+LIMITS_URL = "https://nomac.app/dash?ask=limits"
 
 
 def err(*parts: object) -> None:
@@ -63,6 +76,10 @@ def print_session(info: SessionInfo) -> None:
         print(f"  stops if idle at: {local_time(info.idle_deadline_at)}")
     if info.hard_deadline_at:
         print(f"  stops at: {local_time(info.hard_deadline_at)}")
+    if info.drive:
+        print(f"  drive: {info.drive}")
+    if info.drive_message:
+        print(f"  {info.drive_message}")
     if info.failure_code:
         print(f"  failure: {info.failure_code}")
 
@@ -72,6 +89,18 @@ def current(nm: Nomac, store: ProjectStore) -> MacSession:
     if not data:
         raise NomacError("no Mac for this folder: run `qem start` or `qem attach`")
     return nm.session(data["id"], identity=data.get("identity"))
+
+
+def running(nm: Nomac, store: ProjectStore) -> MacSession | None:
+    """This folder's Mac while it runs. Its record must not be replaced then,
+    because it may be the only one with the path to the Mac's ssh key."""
+    if not store.load():
+        return None
+    mac = current(nm, store)
+    try:
+        return mac if mac.refresh().live else None
+    except NotFound:
+        return None
 
 
 # account
@@ -122,13 +151,20 @@ def cmd_credits(args: argparse.Namespace) -> int:
 
 def cmd_start(args: argparse.Namespace) -> int:
     nm, store = Nomac(), ProjectStore()
-    known = store.load()
-    if known and not args.parallel:
-        mac = current(nm, store)
-        if mac.refresh().live:
-            err(f"This folder already has a Mac: {mac.id}")
-            print_session(mac.wait_ready(args.wait))
-            return 0
+    if args.drive == "":
+        raise NomacError(f"--drive needs a name, {NO_DRIVE!r} or {ACCOUNT_DRIVE!r}")
+    if mac := running(nm, store):
+        has = mac.info.drive or NO_DRIVE
+        if args.drive and args.drive != has:
+            raise NomacError(
+                f"this folder's Mac {mac.id} is running with drive {has!r}. "
+                "`qem stop` it before starting one with another drive."
+            )
+        if args.drive and args.drive != NO_DRIVE:
+            store.update(drive=args.drive)
+        err(f"This folder already has a Mac: {mac.id}")
+        print_session(mac.wait_ready(args.wait))
+        return 0
 
     request_key = args.request_key or new_request_key("qem-cli")
     try:
@@ -136,33 +172,47 @@ def cmd_start(args: argparse.Namespace) -> int:
             max_duration=parse_duration(args.max_duration),
             idle_timeout=parse_duration(args.idle_timeout),
             max_cost=args.max_cost,
-            parallel=args.parallel,
+            drive=args.drive or store.drive,
             request_key=request_key,
             wait=None,
         )
     except NetworkError:
         err(
-            f"No answer from NoMac. Retry with --request-key {request_key} so no second Mac starts."
+            "No answer from NoMac. Repeat the same command with "
+            f"--request-key {request_key} so no second Mac starts."
         )
         raise
     except ApiError as e:
+        if e.code == "drive_in_use":
+            using = (e.body.get("error") or {}).get("running")
+            if not (isinstance(using, list) and using):
+                raise
+            raise NomacError(
+                f"drive {args.drive or store.drive!r} is on Mac {using[0]}, and a drive "
+                f"is on one Mac at a time. `qem attach {using[0]}` uses that Mac for this "
+                "folder; `qem start --drive NAME` starts one with another drive."
+            ) from e
         if e.code != "session_limit_reached":
             raise
-        running = [s.id for s in nm.live_sessions()]
-        if not running:
+        live = [s.id for s in nm.live_sessions()]
+        if not live:
             raise
         raise NomacError(
-            f"a Mac is already running ({', '.join(running)}). `qem attach {running[0]}` uses it "
-            "for this folder; `qem start --parallel` starts another one."
+            f"the account already runs as many Macs as it may ({', '.join(live)}). "
+            f"`qem attach {live[0]}` uses that one for this folder. Otherwise stop one, "
+            f"or raise the limit at {LIMITS_URL}"
         ) from e
 
-    store.save(
-        {
-            "id": mac.id,
-            "identity": str(mac.identity) if mac.identity else None,
-            "request_key": request_key,
-        }
-    )
+    record = {
+        "id": mac.id,
+        "identity": str(mac.identity) if mac.identity else None,
+        "request_key": request_key,
+    }
+    if args.drive == ACCOUNT_DRIVE:
+        record["drive"] = None
+    elif args.drive and args.drive != NO_DRIVE:
+        record["drive"] = args.drive
+    store.save(record)
     err(f"Waiting for {mac.id} to be ready ...")
     print_session(mac.wait_ready(args.wait))
     if not mac.identity:
@@ -190,6 +240,13 @@ def cmd_sessions(args: argparse.Namespace) -> int:
 def cmd_attach(args: argparse.Namespace) -> int:
     nm, store = Nomac(), ProjectStore()
     session_id = args.session_id
+    if own := running(nm, store):
+        if session_id and session_id != own.id:
+            raise NomacError(
+                f"this folder's Mac {own.id} is still running. Stop it first, or "
+                "attach from another folder."
+            )
+        session_id = own.id
     if not session_id:
         live = nm.live_sessions()
         if not live:
@@ -197,7 +254,8 @@ def cmd_attach(args: argparse.Namespace) -> int:
         session_id = live[0].id
     mac = nm.session(session_id, identity=find_identity(session_id))
     info = mac.refresh()
-    store.save({"id": mac.id, "identity": str(mac.identity) if mac.identity else None})
+    record = {"id": mac.id, "identity": str(mac.identity) if mac.identity else None}
+    store.update(**record) if own else store.save(record)
     print_session(info)
     if not mac.identity:
         err(
